@@ -35,6 +35,7 @@ The core abstraction layers, from low to high:
 1. **`BasicDataTable` / `BasicPaginatedDataTable`** (in `:datatable`) — The unstyled engine. `BasicDataTable` uses a `SubcomposeLayout` to measure rows/columns and render header, body, and footer slots. All sizing, alignment, scrolling, and sort-icon plumbing happens here.
 2. **`CellContentProvider`** — The styling seam between core and Material 3. `BasicDataTable` delegates rendering of each cell (`RowCellContent`) and header (`HeaderCellContent`, including the sort UI) to an injected provider. `DefaultCellContentProvider` renders content as-is; `Material3CellContentProvider` wraps it with M3 typography and sort icon buttons. To change how cells/headers look without touching layout, implement a `CellContentProvider`.
 3. **`DataTable` / `PaginatedDataTable`** (in `:datatable-material3`) — Public convenience wrappers that inject the M3 provider and defaults.
+4. **`BasicLazyDataTable` / `LazyDataTable`** — A separate lazy table for many rows. One `SubcomposeLayout` slot per row (keyed by the row's `key`, else its index); only rows intersecting the viewport are subcomposed, and rows leaving it are disposed. Because cells are never all composed, columns use `LazyTableColumnWidth` (sealed: `Fixed`, `Flex`, `Fraction`, `Min`/`Max`, `.flexible`, and `PerRow { rowIndex -> Dp }`, which computes content-fit widths from data via `PerRowWidthScope.textWidth` without composing). The DSL is `LazyDataTableScope` (`rows(count, key)`, `items`, `itemsIndexed`, `headerRow`, `footerRow`); row builders run only for rows being laid out. Without a fixed `rowHeight`, unmeasured row heights are estimated from the average of measured ones (`RowHeightCache`).
 
 Key pieces:
 - **DSL** (`DataTableDsl.kt`) — `DataTableScope.row { ... }` builds `TableRowScopeImpl`, and `TableRowScope.cell { ... }` collects cell composables. Rows carry `onClick`, `height`, `isHeader`, `isFooter`, `backgroundColor`. The content lambda runs eagerly to collect rows before layout.
@@ -86,7 +87,7 @@ Dependencies are managed in `gradle/libs.versions.toml` (version catalog). All p
 ./gradlew :benchmark:smokeBenchmark -PbenchmarkFilter=Scroll
 ```
 
-There is currently no unit/instrumented test source set in the library modules.
+There is no test source set in the library modules. `:benchmark` has JVM tests (`./gradlew :benchmark:test`, `LazyRowsTest`) that render tables in an `ImageComposeScene` and assert how many rows get composed.
 
 ## Publishing / CI
 

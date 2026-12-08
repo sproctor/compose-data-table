@@ -47,6 +47,8 @@ benchmark runs against both entry points: `Basic` (`BasicDataTable`, `BasicText`
 | `RecomposeBenchmark.toggleSortOrder` | rows 100/1000, style | Flip the sort direction, which hands the table a reversed row list, and render. Every cell recomposes and re-measures. |
 | `RecomposeBenchmark.unrelatedStateChange` | rows 100/1000, style | Change state read only by a sibling composable and render. Measures the frame cost when the table's inputs are unchanged. |
 | `PaginationBenchmark.nextPage` | pageMode FitHeight/Fixed25, style | Advance a paginated table over 10,000 records by one page and render. |
+| `LazyFirstFrameBenchmark.firstFrame` | rows 10/100/1000, columns 8, style, widthMode FixedFlex/PerRow | Same as `FirstFrameBenchmark` for `BasicLazyDataTable`/`LazyDataTable`, which compose only visible rows. `PerRow` adds measuring every row's text for half the columns. |
+| `LazyScrollBenchmark.verticalScrollFrame` | rows 100/1000, style | One-row vertical scroll of a lazy table: composes the incoming row, disposes the outgoing one. |
 
 ## Baseline results
 
@@ -86,6 +88,22 @@ Takeaways from this baseline:
 - The Material 3 wrapper adds a roughly constant 15-20 ms to the first frame and is free
   everywhere else.
 - Column width strategy makes no measurable difference at 200 x 6.
+
+## Lazy table results
+
+`src/test/.../LazyRowsTest.kt` (`./gradlew :benchmark:test`) asserts that an 800 x 7 `LazyDataTable`
+composes only the visible rows (16 of 800), that `DataTable` still composes all 800, and that a
+`PerRow` column comes out exactly as wide as a `Wrap` column. It also times a cold first frame of
+800 x 7 Material 3 tables (median of 10, same machine, 2026-12-08):
+
+| Table | Rows composed | First frame |
+|---|---:|---:|
+| `DataTable`, Mixed widths | 800 | 295 ms |
+| `DataTable`, Fixed widths | 800 | 309 ms |
+| `LazyDataTable`, Fixed + Flex | 16 | 18 ms |
+| `LazyDataTable`, Fixed + PerRow (3 columns measured over 800 rows) | 16 | 39 ms |
+
+`LazyScrollBenchmark` scroll frames cost about 5 ms at both 100 and 1000 rows (smoke run).
 
 ## Adding a benchmark
 
