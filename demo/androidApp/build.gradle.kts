@@ -6,7 +6,11 @@ plugins {
 
 android {
     namespace = "com.seanproctor.datatable.android"
-    compileSdk = 37
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 2
+        }
+    }
     defaultConfig {
         minSdk = 24
         targetSdk = 37

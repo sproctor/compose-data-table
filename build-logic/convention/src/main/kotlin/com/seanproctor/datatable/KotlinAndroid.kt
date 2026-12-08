@@ -3,7 +3,6 @@ package com.seanproctor.datatable
 import com.android.build.api.dsl.KotlinMultiplatformAndroidLibraryTarget
 import org.gradle.api.Project
 import org.gradle.api.plugins.ExtensionAware
-import org.jetbrains.kotlin.gradle.ExperimentalWasmDsl
 import org.jetbrains.kotlin.gradle.dsl.KotlinMultiplatformExtension
 
 // The com.android.kotlin.multiplatform.library plugin registers the Android target as an
@@ -21,7 +20,6 @@ private fun KotlinMultiplatformExtension.androidLibrary(
 /**
  * Configure base Kotlin options for all targets
  */
-@OptIn(ExperimentalWasmDsl::class)
 internal fun Project.configureKotlinMultiplatform(
     extension: KotlinMultiplatformExtension
 ) {
@@ -30,8 +28,12 @@ internal fun Project.configureKotlinMultiplatform(
 
         // targets
         androidLibrary {
-            minSdk = 23
-            compileSdk = 37
+            minSdk = 24
+            compileSdk {
+                version = release(37) {
+                    minorApiLevel = 2
+                }
+            }
             namespace = "com.seanproctor." + project.name.replace("-", ".")
             androidResources.enable = true
         }
