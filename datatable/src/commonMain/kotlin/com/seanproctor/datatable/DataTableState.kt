@@ -103,6 +103,17 @@ class DataTableScrollState : ScrollableState {
      */
     suspend fun scrollTo(value: Int): Float = this.scrollBy((this.offset - value).toFloat())
 
+    /**
+     * Pulls [offset] back into `0..maxOffset` when the content shrank (rows removed, or a row
+     * height estimate was corrected) underneath the current scroll position.
+     */
+    internal fun coerceOffset(maxOffset: Int) {
+        val coerced = offset.coerceIn(0, max(0, maxOffset))
+        if (coerced != offset) {
+            offset = coerced
+        }
+    }
+
     internal fun onScroll(distance: Float): Float {
         if (distance < 0f && !canScrollForward || distance > 0f && !canScrollBackward) {
             return 0f
