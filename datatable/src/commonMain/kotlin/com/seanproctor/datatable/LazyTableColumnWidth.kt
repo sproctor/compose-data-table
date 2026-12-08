@@ -2,9 +2,6 @@ package com.seanproctor.datatable
 
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.text.TextMeasurer
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 
 /**
@@ -40,25 +37,27 @@ sealed class LazyTableColumnWidth(internal val flexValue: Float) {
      * - the measured width of the column's header cell and of its cells in sticky header/footer rows.
      *
      * [width] is called once for every body row (not just the visible ones) the first time the
-     * table is measured, and again whenever the column's identity, the number of rows, the
-     * density, the font scale or the default cell text style changes. Keep it cheap: typically a
-     * [PerRowWidthScope.textWidth] call on the string the cell will show.
+     * table is measured, and again only when the column's identity or the number of rows changes.
+     * The table gives it nothing but the row index and tracks nothing else: if the result depends
+     * on anything besides the data (a `TextMeasurer`, the density, a text style, ...), include
+     * that in [key]. Keep it cheap, e.g. the measured width of the string the cell will show.
      *
      * The column's identity is [key] when one is given, otherwise this [PerRow] instance:
-     * - With a [key], pass the data the widths depend on (e.g. `PerRow(key = packages) { ... }`).
-     *   Widths are recomputed exactly when the key changes (by `equals`), even if a new [PerRow]
-     *   is created on every recomposition.
+     * - With a [key], pass everything the widths depend on (e.g.
+     *   `PerRow(key = listOf(packages, textStyle, density)) { ... }`). Widths are recomputed
+     *   exactly when the key changes (by `equals`), even if a new [PerRow] is created on every
+     *   recomposition.
      * - Without a [key], widths are recomputed whenever a new [PerRow] instance is passed, and
-     *   never otherwise. Build the columns inside `remember(data)` so a data change creates a new
-     *   instance, or widths will go stale when the data changes but the row count doesn't.
+     *   never otherwise.
      *
-     * @param key Optional value identifying the data the widths are computed from.
+     * @param key Optional value identifying everything the widths are computed from.
      * @param width Returns the content width of the body row at `rowIndex` (counting body rows
-     * only, in the order they were declared). It must be finite; [Dp.Unspecified] counts as 0.
+     * only, in the order they were declared). Non-finite results such as [Dp.Unspecified] count
+     * as 0.
      */
     class PerRow(
         val key: Any? = null,
-        val width: PerRowWidthScope.(rowIndex: Int) -> Dp,
+        val width: (rowIndex: Int) -> Dp,
     ) : Inflexible()
 
     /** Sizes the column to the smaller of [a] and [b], e.g. `Min(PerRow { ... }, Fixed(240.dp))`. */
@@ -83,18 +82,6 @@ sealed class LazyTableColumnWidth(internal val flexValue: Float) {
             is Flexible -> base
             is Flex -> null
         }
-}
-
-/** Receiver of [LazyTableColumnWidth.PerRow]'s width calculation. */
-interface PerRowWidthScope : Density {
-    /** Measures text for the calculation; the same one the table uses for [textWidth]. */
-    val textMeasurer: TextMeasurer
-
-    /** The style body cells are drawn with by default (Material 3: `bodyMedium`). */
-    val cellTextStyle: TextStyle
-
-    /** Width of [text] laid out on a single line in [style]. */
-    fun textWidth(text: String, style: TextStyle = cellTextStyle): Dp
 }
 
 /**

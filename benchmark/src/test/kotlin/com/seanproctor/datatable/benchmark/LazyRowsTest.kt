@@ -13,6 +13,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.unit.dp
 import com.seanproctor.datatable.BasicDataTable
@@ -164,6 +165,7 @@ class LazyRowsTest {
     @Test
     fun perRowWidthMatchesWrap() {
         val texts = List(rowCount) { if (it == 700) "a much, much longer cell text in row 700" else "row $it" }
+        val textWidths = TextWidths(TextStyle.Default)
         // The second column's header starts where the first column ends (+ padding).
         var lazyHeaderWidth = 0
         var eagerHeaderWidth = 0
@@ -175,7 +177,7 @@ class LazyRowsTest {
         val lazyScene = benchmarkScene {
             BasicLazyDataTable(
                 columns = listOf(
-                    LazyDataColumn(width = LazyTableColumnWidth.PerRow { textWidth(texts[it]) }) { BasicText("H") },
+                    LazyDataColumn(width = LazyTableColumnWidth.PerRow { textWidths.of(texts[it]) }) { BasicText("H") },
                     LazyDataColumn(width = LazyTableColumnWidth.Flex(1f), header = header { lazyHeaderWidth = it }),
                 ),
                 modifier = Modifier.fillMaxSize(),
@@ -226,6 +228,7 @@ class LazyRowsTest {
         var calls = 0
         var tick by mutableIntStateOf(0)
         var texts by mutableStateOf(List(100) { "row $it" })
+        val textWidths = TextWidths(TextStyle.Default)
         var nextColumnX = 0
         val scene = benchmarkScene {
             tick // read so that changing it recomposes the table with a new PerRow instance
@@ -235,7 +238,7 @@ class LazyRowsTest {
                     LazyDataColumn(
                         width = LazyTableColumnWidth.PerRow(key = data) {
                             calls++
-                            textWidth(data[it])
+                            textWidths.of(data[it])
                         }
                     ) { BasicText("H") },
                     LazyDataColumn(width = LazyTableColumnWidth.Flex(1f)) {

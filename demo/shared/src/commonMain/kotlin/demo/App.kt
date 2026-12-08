@@ -20,6 +20,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFontFamilyResolver
+import androidx.compose.ui.text.ParagraphIntrinsics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.resolveDefaults
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
+import kotlin.math.ceil
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.seanproctor.datatable.DataColumn
@@ -182,10 +192,17 @@ private fun LazyTableDemo(
         val rows = (0 until 10_000).map { DemoData(it + 1f, "item ${"#".repeat(it % 17)} $it") }
         if (sortAscending) rows else rows.reversed()
     }
-    val columns = remember(data) {
+    // PerRow gets only the row index; the caller measures the text, and keys on whatever the
+    // result depends on.
+    val textStyle = MaterialTheme.typography.bodyMedium
+    val density = LocalDensity.current
+    val fontFamilyResolver = LocalFontFamilyResolver.current
+    val columns = remember(data, textStyle, density, fontFamilyResolver) {
         listOf(
             LazyDataColumn(
-                width = LazyTableColumnWidth.PerRow(key = data) { index -> textWidth(data[index].text) },
+                width = LazyTableColumnWidth.PerRow(key = listOf(data, textStyle, density, fontFamilyResolver)) { index ->
+                    singleLineTextWidth(data[index].text, textStyle, density, fontFamilyResolver)
+                },
                 onSort = { _, ascending -> sortAscending = ascending },
             ) {
                 Text("Text (fits widest row)")
@@ -232,6 +249,25 @@ private fun LazyTableDemo(
             modifier = Modifier.fillMaxHeight().align(Alignment.CenterEnd),
         )
     }
+}
+
+/** Width of [text] on one line. Shaping only (no layout), so it's cheap enough to run per row. */
+private fun singleLineTextWidth(
+    text: String,
+    style: TextStyle,
+    density: Density,
+    fontFamilyResolver: FontFamily.Resolver,
+): Dp {
+    val intrinsics = ParagraphIntrinsics(
+        text = text,
+        style = resolveDefaults(style, LayoutDirection.Ltr),
+        annotations = emptyList(),
+        density = density,
+        fontFamilyResolver = fontFamilyResolver,
+        placeholders = emptyList(),
+        softWrap = false,
+    )
+    return with(density) { ceil(intrinsics.maxIntrinsicWidth).toDp() }
 }
 
 private fun DataTableScope.generateTable(

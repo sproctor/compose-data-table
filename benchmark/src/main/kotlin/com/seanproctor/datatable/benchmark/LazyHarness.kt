@@ -2,11 +2,21 @@ package com.seanproctor.datatable.benchmark
 
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Typography
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.ParagraphIntrinsics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.createFontFamilyResolver
+import androidx.compose.ui.text.resolveDefaults
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import kotlin.math.ceil
 import com.seanproctor.datatable.BasicLazyDataTable
 import com.seanproctor.datatable.DataTableState
 import com.seanproctor.datatable.LazyDataColumn
@@ -24,23 +34,67 @@ enum class LazyWidthMode {
     PerRow,
 }
 
+/**
+ * Single-line text widths for [LazyTableColumnWidth.PerRow] calculations, measured with
+ * [ParagraphIntrinsics] (shaping only, no layout) and memoized per string. Usable outside
+ * composition, which the JMH setup needs. A data class so it can be part of a `PerRow` key.
+ */
+data class TextWidths(
+    val style: TextStyle,
+    val density: Density = Density(1f),
+    val fontFamilyResolver: FontFamily.Resolver = sharedFontFamilyResolver,
+) {
+    private val cache = HashMap<String, Dp>()
+
+    fun of(text: String): Dp = cache.getOrPut(text) {
+        val intrinsics = ParagraphIntrinsics(
+            text = text,
+            style = resolveDefaults(style, LayoutDirection.Ltr),
+            annotations = emptyList(),
+            density = density,
+            fontFamilyResolver = fontFamilyResolver,
+            placeholders = emptyList(),
+            softWrap = false,
+        )
+        with(density) { ceil(intrinsics.maxIntrinsicWidth).toDp() }
+    }
+
+    override fun equals(other: Any?) = other is TextWidths && other.style == style && other.density == density
+    override fun hashCode() = style.hashCode() * 31 + density.hashCode()
+
+    companion object {
+        private val sharedFontFamilyResolver by lazy { createFontFamilyResolver() }
+    }
+}
+
+/** The style body cells are drawn in: `BasicText` default, or M3 `bodyMedium`. */
+fun cellTextStyle(style: Style): TextStyle = when (style) {
+    Style.Basic -> TextStyle.Default
+    Style.Material3 -> Typography().bodyMedium
+}
+
 fun lazyBenchmarkColumns(
     count: Int,
     mode: LazyWidthMode,
     style: Style,
     records: List<Record>,
     onSort: ((Int, Boolean) -> Unit)? = null,
-): List<LazyDataColumn> = List(count) { column ->
+): List<LazyDataColumn> {
+    val textWidths = TextWidths(cellTextStyle(style))
+    return List(count) { column ->
     LazyDataColumn(
         alignment = if (column % 5 == 3) Alignment.CenterEnd else Alignment.CenterStart,
         width = when {
             column % 2 == 0 -> LazyTableColumnWidth.Fixed(120.dp)
             mode == LazyWidthMode.FixedFlex -> LazyTableColumnWidth.Flex(1f)
-            else -> LazyTableColumnWidth.PerRow(key = records) { row -> textWidth(records[row].cellText(column)) }
+            else -> LazyTableColumnWidth.PerRow(key = listOf(records, textWidths)) { row ->
+                textWidths.of(records[row].cellText(column))
+            }
         },
         onSort = onSort,
     ) {
         CellText(style, "Column $column")
+    }
     }
 }
 

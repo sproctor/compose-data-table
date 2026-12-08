@@ -20,8 +20,8 @@ import com.seanproctor.datatable.rememberDataTableState
  * use [com.seanproctor.datatable.LazyTableColumnWidth], and rows are declared with
  * [LazyDataTableScope.rows] or [com.seanproctor.datatable.items].
  *
- * [com.seanproctor.datatable.PerRowWidthScope.textWidth] measures with
- * [MaterialTheme.typography]`.bodyMedium` by default, the style body cells use.
+ * Body cells are drawn in [MaterialTheme.typography]`.bodyMedium`; measure with that style in
+ * [com.seanproctor.datatable.LazyTableColumnWidth.PerRow] calculations.
  */
 @Composable
 fun LazyDataTable(
@@ -52,7 +52,6 @@ fun LazyDataTable(
         footerBackgroundColor = footerBackgroundColor,
         footer = footer,
         cellContentProvider = Material3CellContentProvider,
-        cellTextStyle = MaterialTheme.typography.bodyMedium,
         sortColumnIndex = sortColumnIndex,
         sortAscending = sortAscending,
         logger = logger,

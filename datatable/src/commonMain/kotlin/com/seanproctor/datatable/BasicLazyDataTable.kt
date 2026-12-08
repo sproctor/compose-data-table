@@ -20,24 +20,15 @@ import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.layout.Measurable
 import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.layout.SubcomposeMeasureScope
-import androidx.compose.ui.platform.LocalFontFamilyResolver
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.text.ParagraphIntrinsics
-import androidx.compose.ui.text.TextMeasurer
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.resolveDefaults
-import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.constrain
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.isFinite
 import androidx.compose.ui.unit.isSpecified
-import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -84,8 +75,6 @@ private data class BodySlot(val key: Any)
  * @param footerBackgroundColor Background of the [footer].
  * @param footer Optional content stuck to the bottom of the table, above the [LazyDataTableScope.footerRow]s.
  * @param cellContentProvider Renders cells and headers (styling and sort UI).
- * @param cellTextStyle Style that [PerRowWidthScope.textWidth] measures with by default. Set it to
- * the style body cells are drawn with.
  * @param sortColumnIndex Index of the sorted column, if any.
  * @param sortAscending Whether the sorted column is ascending.
  * @param logger Optional logging of layout decisions, for debugging.
@@ -104,7 +93,6 @@ fun BasicLazyDataTable(
     footerBackgroundColor: Color = Color.Unspecified,
     footer: (@Composable () -> Unit)? = null,
     cellContentProvider: CellContentProvider = DefaultCellContentProvider,
-    cellTextStyle: TextStyle = TextStyle.Default,
     sortColumnIndex: Int? = null,
     sortAscending: Boolean = true,
     logger: ((String) -> Unit)? = null,
@@ -199,8 +187,6 @@ fun BasicLazyDataTable(
     }
 
     val layoutDirection = LocalLayoutDirection.current
-    val textMeasurer = rememberTextMeasurer()
-    val fontFamilyResolver = LocalFontFamilyResolver.current
     val heightCache = remember { RowHeightCache() }
     val perRowCache = remember { PerRowWidthCache() }
     val columnAlignment = columns.map { it.alignment }
@@ -299,7 +285,6 @@ fun BasicLazyDataTable(
 
         val horizontalPadding = contentPadding.calculateStartPadding(layoutDirection).roundToPx() +
             contentPadding.calculateEndPadding(layoutDirection).roundToPx()
-        val perRowScope = PerRowWidthScopeImpl(this, textMeasurer, cellTextStyle, fontFamilyResolver, layoutDirection)
 
         fun resolve(spec: LazyTableColumnWidth.Inflexible, column: Int): Int = when (spec) {
             is LazyTableColumnWidth.Fixed -> spec.width.roundToPx()
@@ -307,8 +292,8 @@ fun BasicLazyDataTable(
                 if (constraints.hasBoundedWidth) (constraints.maxWidth * spec.fraction).roundToInt() else 0
 
             is LazyTableColumnWidth.PerRow -> {
-                val bodyWidth = perRowCache.widthOf(spec, column, bodyCount, perRowScope)
-                    ?.let { it + horizontalPadding } ?: 0
+                val bodyWidth = perRowCache.widthOf(spec, column, bodyCount)
+                    ?.let { it.roundToPx() + horizontalPadding } ?: 0
                 nonBodyRows.fold(bodyWidth) { acc, row ->
                     max(acc, row.cell(column).maxIntrinsicWidth(intrinsicHeight(row)))
                 }
@@ -478,61 +463,28 @@ private class RowMeasurables(
     fun cell(column: Int): Measurable = cells[column]
 }
 
-private class PerRowWidthScopeImpl(
-    density: Density,
-    override val textMeasurer: TextMeasurer,
-    override val cellTextStyle: TextStyle,
-    private val fontFamilyResolver: FontFamily.Resolver,
-    private val layoutDirection: LayoutDirection,
-) : PerRowWidthScope, Density by density {
-    // Columns often repeat values (statuses, units), so remember widths for this pass.
-    private val widths = HashMap<Pair<String, TextStyle>, Float>()
-
-    override fun textWidth(text: String, style: TextStyle): Dp {
-        // Intrinsics only shape the text; no line breaking or paragraph layout is needed.
-        val width = widths.getOrPut(text to style) {
-            ParagraphIntrinsics(
-                text = text,
-                style = resolveDefaults(style, layoutDirection),
-                annotations = emptyList(),
-                density = this,
-                fontFamilyResolver = fontFamilyResolver,
-                placeholders = emptyList(),
-                softWrap = false,
-            ).maxIntrinsicWidth
-        }
-        return ceil(width).toDp()
-    }
-}
-
 /**
- * Max of each [LazyTableColumnWidth.PerRow] column's per-row widths, in px. Recomputed when the
- * column's identity ([LazyTableColumnWidth.PerRow.key], else the instance), the row count, the
- * density, the font scale or the default cell text style changes.
+ * Max of each [LazyTableColumnWidth.PerRow] column's per-row widths. Recomputed only when the
+ * column's identity ([LazyTableColumnWidth.PerRow.key], else the instance) or the row count
+ * changes. Kept in Dp so a density change needs no recomputation.
  */
 private class PerRowWidthCache {
-    private class Entry(val key: List<Any>, val width: Int)
+    private class Entry(val identity: Any, val bodyCount: Int, val width: Dp)
 
     private val entries = HashMap<Int, Entry>()
 
-    fun widthOf(
-        spec: LazyTableColumnWidth.PerRow,
-        column: Int,
-        bodyCount: Int,
-        scope: PerRowWidthScopeImpl,
-    ): Int? {
+    fun widthOf(spec: LazyTableColumnWidth.PerRow, column: Int, bodyCount: Int): Dp? {
         if (bodyCount == 0) return null
         val identity: Any = spec.key ?: spec
-        val key = listOf(identity, bodyCount, scope.density, scope.fontScale, scope.cellTextStyle)
-        entries[column]?.takeIf { it.key == key }?.let { return it.width }
-        var width = 0
+        entries[column]?.takeIf { it.identity == identity && it.bodyCount == bodyCount }?.let { return it.width }
+        var width = 0.dp
         for (row in 0 until bodyCount) {
-            val rowWidth = spec.width(scope, row)
-            if (rowWidth.isSpecified && rowWidth.isFinite) {
-                width = max(width, with(scope) { rowWidth.roundToPx() })
+            val rowWidth = spec.width(row)
+            if (rowWidth.isSpecified && rowWidth.isFinite && rowWidth > width) {
+                width = rowWidth
             }
         }
-        entries[column] = Entry(key, width)
+        entries[column] = Entry(identity, bodyCount, width)
         return width
     }
 
