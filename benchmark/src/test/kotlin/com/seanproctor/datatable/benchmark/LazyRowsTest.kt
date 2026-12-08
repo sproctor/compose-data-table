@@ -323,6 +323,56 @@ class LazyRowsTest {
         }
     }
 
+    /** Measured heights follow their row (by key) when rows are reordered. */
+    @Test
+    fun rowHeightsFollowKeysAcrossReorder() {
+        val state = DataTableState()
+        val live = LiveRows()
+        // ids 0..399 are 30px tall, ids 400..799 are 90px tall.
+        fun heightOf(id: Int) = if (id < 400) 30 else 90
+        var ids by mutableStateOf(List(rowCount) { it })
+        val scene = benchmarkScene {
+            val order = ids
+            BasicLazyDataTable(
+                columns = listOf(LazyDataColumn { BasicText("Header") }),
+                modifier = Modifier.fillMaxSize(),
+                state = state,
+            ) {
+                rows(order.size, key = { order[it] }) { index ->
+                    val id = order[index]
+                    cell {
+                        live.Track(id)
+                        Box(Modifier.height(heightOf(id).dp)) { BasicText("id $id") }
+                    }
+                }
+            }
+        }
+        try {
+            // Measure every row in the original order.
+            var frame = 0L
+            scene.renderFrame(frame++)
+            while (state.verticalScrollState.canScrollBackward) {
+                state.verticalScrollState.dispatchRawDelta(-SCENE_HEIGHT.toFloat())
+                scene.renderFrame(FRAME_NANOS * frame++)
+            }
+
+            // Reverse the rows, then scroll to body offset 36,000 = 400 rows of 90px: the row at
+            // the top must be the 401st in the new order, id 399.
+            ids = ids.reversed()
+            scene.renderFrame(FRAME_NANOS * frame++)
+            state.verticalScrollState.dispatchRawDelta(1_000_000f)
+            scene.renderFrame(FRAME_NANOS * frame++)
+            state.verticalScrollState.dispatchRawDelta(-36_000f)
+            scene.renderFrame(FRAME_NANOS * frame++)
+            assertEquals(36_000, state.verticalScrollState.offset)
+            println("After reorder at offset 36000: ids ${live.rows.sorted()}")
+            assertTrue(399 in live.rows && 400 !in live.rows, "expected id 399 at the top: ${live.rows.sorted()}")
+            assertTrue(live.rows.all { it <= 399 }, "${live.rows.sorted()}")
+        } finally {
+            scene.close()
+        }
+    }
+
     @Test
     fun firstFrameTime() {
         report("DataTable, Mixed widths") { EagerMaterial3Table(DataTableState(), LiveRows(), WidthMode.Mixed) }

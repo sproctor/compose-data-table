@@ -1,3 +1,19 @@
+/*
+ * Copyright 2019 The Android Open Source Project
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
 package com.seanproctor.datatable
 
 import androidx.compose.foundation.background
@@ -214,15 +230,25 @@ fun BasicLazyDataTable(
         val fixedRowHeight = if (rowHeight.isSpecified) rowHeight.roundToPx() else null
         heightCache.ensure(bodyCount, constraints.minWidth, constraints.maxWidth, density, fontScale)
 
+        // Measured heights are remembered by row key (the index for rows without one), so
+        // reordering rows keeps each height with its row.
         fun estimatedHeight(bodyIndex: Int): Int? =
-            fixedRowHeight ?: heightCache.heightOf(bodyIndex) ?: heightCache.averageHeight
+            fixedRowHeight ?: heightCache.heightOf(tableScope.keyOf(bodyIndex)) ?: heightCache.averageHeight
 
         fun estimatedBodyHeight(): Int =
-            if (fixedRowHeight != null) fixedRowHeight * bodyCount else heightCache.estimatedTotal(bodyCount)
+            if (fixedRowHeight != null) {
+                (fixedRowHeight.toLong() * bodyCount).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+            } else {
+                heightCache.estimatedTotal(bodyCount)
+            }
+
+        fun recordHeight(bodyIndex: Int, height: Int) {
+            if (fixedRowHeight == null) heightCache.record(tableScope.keyOf(bodyIndex), height)
+        }
 
         // Pull the scroll position back in range first if the content shrank since the last pass.
         if (constraints.hasBoundedHeight) {
-            verticalScroll.coerceOffset(heightCache.chromeHeight + estimatedBodyHeight() - constraints.maxHeight)
+            verticalScroll.coerceOffset(saturatingAdd(heightCache.chromeHeight, estimatedBodyHeight()) - constraints.maxHeight)
         }
         val scrollOffset = verticalScroll.offset
 
@@ -367,14 +393,14 @@ fun BasicLazyDataTable(
         var bodyBottom = firstBodyTop
         bodyMeasurables.forEachIndexed { i, row ->
             val measured = row.measureRow(isHeader = false, isFooter = false)
-            heightCache.record(firstBody + i, measured.height)
+            recordHeight(firstBody + i, measured.height)
             measuredBody += measured
             bodyBottom += measured.height
         }
         // Heights turned out smaller than estimated: keep adding rows until the window is full.
         while (nextBody < bodyCount && bodyBottom < windowEnd) {
             val measured = subcomposeBody(nextBody).measureRow(isHeader = false, isFooter = false)
-            heightCache.record(nextBody, measured.height)
+            recordHeight(nextBody, measured.height)
             measuredBody += measured
             bodyBottom += measured.height
             nextBody++
@@ -406,7 +432,7 @@ fun BasicLazyDataTable(
 
         val chromeHeight = headerRows.sumOf { it.height } + footerRows.sumOf { it.height }
         heightCache.chromeHeight = chromeHeight
-        val totalHeight = chromeHeight + estimatedBodyHeight()
+        val totalHeight = saturatingAdd(chromeHeight, estimatedBodyHeight())
         val tableSize = constraints.constrain(IntSize(tableWidth, max(constraints.minHeight, totalHeight)))
         logger?.invoke(
             "Lazy data table size: $tableSize, body rows ${firstBody until firstBody + measuredBody.size} of $bodyCount"
@@ -444,6 +470,9 @@ fun BasicLazyDataTable(
         }
     }
 }
+
+private fun saturatingAdd(a: Int, b: Int): Int =
+    (a.toLong() + b).coerceIn(Int.MIN_VALUE.toLong(), Int.MAX_VALUE.toLong()).toInt()
 
 /** The measurables of one row's slot: its background followed by one per cell. */
 private class RowMeasurables(
@@ -494,14 +523,13 @@ private class PerRowWidthCache {
 }
 
 /**
- * Heights of body rows measured so far, used to estimate the scroll extent and to find the first
- * visible row when there's no fixed row height. Reset when the row count or the width constraints
- * change, since either can change every row's height.
+ * Heights of body rows measured so far, by row key, used to estimate the scroll extent and to
+ * find the first visible row when there's no fixed row height. Reset when the row count or the
+ * width constraints change, since either can change every row's height.
  */
 private class RowHeightCache {
-    private var heights = IntArray(0)
+    private val heights = HashMap<Any, Int>()
     private var knownSum = 0L
-    private var knownCount = 0
     private var key: List<Any>? = null
 
     /** Height of everything that isn't a body row (headers, footers) in the last pass. */
@@ -511,31 +539,25 @@ private class RowHeightCache {
         val newKey = listOf(bodyCount, minWidth, maxWidth, density, fontScale)
         if (newKey != key) {
             key = newKey
-            heights = IntArray(bodyCount) { -1 }
+            heights.clear()
             knownSum = 0
-            knownCount = 0
         }
     }
 
-    fun heightOf(bodyIndex: Int): Int? = heights[bodyIndex].takeIf { it >= 0 }
+    fun heightOf(rowKey: Any): Int? = heights[rowKey]
 
     val averageHeight: Int?
-        get() = if (knownCount == 0) null else (knownSum / knownCount).toInt()
+        get() = if (heights.isEmpty()) null else (knownSum / heights.size).toInt()
 
-    fun record(bodyIndex: Int, height: Int) {
-        val old = heights[bodyIndex]
-        if (old >= 0) {
-            knownSum -= old
-        } else {
-            knownCount++
-        }
-        heights[bodyIndex] = height
+    fun record(rowKey: Any, height: Int) {
+        val old = heights.put(rowKey, height)
+        if (old != null) knownSum -= old
         knownSum += height
     }
 
     fun estimatedTotal(bodyCount: Int): Int {
-        val average = averageHeight ?: return knownSum.toInt()
-        return (knownSum + (bodyCount - knownCount).toLong() * average)
+        val average = averageHeight ?: return knownSum.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+        return (knownSum + (bodyCount - heights.size).toLong() * average)
             .coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
     }
 }
