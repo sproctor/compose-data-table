@@ -31,7 +31,7 @@ internal fun Project.configureKotlinMultiplatform(
             minSdk = 24
             compileSdk {
                 version = release(37) {
-                    minorApiLevel = 2
+                    minorApiLevel = 1
                 }
             }
             namespace = "com.seanproctor." + project.name.replace("-", ".")

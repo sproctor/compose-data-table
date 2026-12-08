@@ -12,7 +12,11 @@ kotlin {
 
     android {
         namespace = "com.seanproctor.datatable.demo.shared"
-        compileSdk = 37
+        compileSdk {
+            version = release(37) {
+                minorApiLevel = 1
+            }
+        }
         minSdk = 24
     }
     jvm()
@@ -36,4 +40,10 @@ kotlin {
             implementation(libs.fastscroller.m3)
         }
     }
+}
+
+// This module has no tests, so the Compose plugin's check that JS/Wasm UI tests can load Skiko
+// (it requires an executable binary) doesn't apply.
+tasks.matching { it.name.startsWith("checkComposeUiTestConfiguration") }.configureEach {
+    enabled = false
 }

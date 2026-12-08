@@ -16,6 +16,11 @@ class LibraryConventionPlugin : Plugin<Project> {
             extensions.configure<KotlinMultiplatformExtension> {
                 configureKotlinMultiplatform(this)
             }
+            // The library modules have no tests, so the Compose plugin's check that JS UI tests
+            // can load Skiko (it requires an executable JS binary) doesn't apply.
+            tasks.matching { it.name.startsWith("checkComposeUiTestConfiguration") }.configureEach {
+                enabled = false
+            }
         }
     }
 }
