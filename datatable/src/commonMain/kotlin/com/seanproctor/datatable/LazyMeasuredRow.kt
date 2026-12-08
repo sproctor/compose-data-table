@@ -47,7 +47,8 @@ internal class MeasuredTableRow(
     /**
      * Places the band with its top at [y]. Content scrolled horizontally by [offsetX]. Anything
      * outside the vertical range [upperBound]..[lowerBound] is clipped, so body rows never draw
-     * under sticky headers and footers.
+     * under sticky headers and footers. Cells are also clipped to the band itself, so a cell
+     * taller than its row does not draw over its neighbors.
      */
     fun place(
         scope: Placeable.PlacementScope,
@@ -56,12 +57,14 @@ internal class MeasuredTableRow(
         upperBound: Int,
         lowerBound: Int,
     ) {
+        val top = maxOf(upperBound, y)
+        val bottom = minOf(lowerBound, y + height)
         with(scope) {
-            background?.let { placeClipped(it, 0, y, upperBound, lowerBound) }
+            background?.let { placeClipped(it, 0, y, top, bottom) }
             var x = offsetX
             cells.forEachIndexed { index, placeable ->
                 if (columnWidths == null) {
-                    placeClipped(placeable, offsetX, y, upperBound, lowerBound)
+                    placeClipped(placeable, offsetX, y, top, bottom)
                 } else {
                     val columnWidth = columnWidths[index]
                     val alignmentOffset = columnAlignment!![index].align(
@@ -73,8 +76,8 @@ internal class MeasuredTableRow(
                         placeable,
                         x + alignmentOffset.x,
                         y + alignmentOffset.y,
-                        upperBound,
-                        lowerBound
+                        top,
+                        bottom
                     )
                     x += columnWidth
                 }

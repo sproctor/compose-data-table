@@ -185,14 +185,18 @@ fun BasicLazyDataTable(
         val showSeparator = isHeader || index < stickyFooterCount - 1
         StickySlot(isHeader, index) to @Composable { RowContent(row, showSeparator) }
     }
-    // Built lazily and cached for this composition, so re-measuring while scrolling hands
-    // SubcomposeLayout the same lambda and rows that stay on screen don't recompose.
+    // One lambda per body row for this composition, so re-measuring (e.g. while scrolling) hands
+    // SubcomposeLayout the same lambda and rows that stay on screen don't recompose. The row's
+    // builder runs inside the slot's composition, so state it reads recomposes just that row.
+    // Pruned to the rows laid out in each pass, so scrolling doesn't accumulate entries.
     val bodyContents = HashMap<Int, @Composable () -> Unit>()
     fun bodyContent(bodyIndex: Int): @Composable () -> Unit = bodyContents.getOrPut(bodyIndex) {
-        val row = tableScope.buildRow(bodyIndex)
-        checkCells(row, "Row $bodyIndex")
         val showSeparator = bodyIndex < bodyCount - 1 || stickyFooterCount > 0
-        @Composable { RowContent(row, showSeparator) }
+        @Composable {
+            val row = tableScope.buildRow(bodyIndex)
+            checkCells(row, "Row $bodyIndex")
+            RowContent(row, showSeparator)
+        }
     }
     val footerBackground = @Composable {
         Box(
@@ -203,7 +207,7 @@ fun BasicLazyDataTable(
     }
 
     val layoutDirection = LocalLayoutDirection.current
-    val heightCache = remember { RowHeightCache() }
+    val heightIndex = remember { RowHeightIndex() }
     val perRowCache = remember { PerRowWidthCache() }
     val columnAlignment = columns.map { it.alignment }
     val verticalScroll = state.verticalScrollState
@@ -228,71 +232,8 @@ fun BasicLazyDataTable(
             )
     ) { constraints ->
         val fixedRowHeight = if (rowHeight.isSpecified) rowHeight.roundToPx() else null
-        heightCache.ensure(bodyCount, constraints.minWidth, constraints.maxWidth, density, fontScale)
 
-        // Measured heights are remembered by row key (the index for rows without one), so
-        // reordering rows keeps each height with its row.
-        fun estimatedHeight(bodyIndex: Int): Int? =
-            fixedRowHeight ?: heightCache.heightOf(tableScope.keyOf(bodyIndex)) ?: heightCache.averageHeight
-
-        fun estimatedBodyHeight(): Int =
-            if (fixedRowHeight != null) {
-                (fixedRowHeight.toLong() * bodyCount).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
-            } else {
-                heightCache.estimatedTotal(bodyCount)
-            }
-
-        fun recordHeight(bodyIndex: Int, height: Int) {
-            if (fixedRowHeight == null) heightCache.record(tableScope.keyOf(bodyIndex), height)
-        }
-
-        // Pull the scroll position back in range first if the content shrank since the last pass.
-        if (constraints.hasBoundedHeight) {
-            verticalScroll.coerceOffset(saturatingAdd(heightCache.chromeHeight, estimatedBodyHeight()) - constraints.maxHeight)
-        }
-        val scrollOffset = verticalScroll.offset
-
-        // Window of body coordinates to fill. It's the whole viewport height, which over-covers
-        // the area under the sticky headers and footers by a row or two.
-        val windowEnd: Long = if (constraints.hasBoundedHeight) {
-            scrollOffset.toLong() + constraints.maxHeight
-        } else {
-            Long.MAX_VALUE
-        }
-
-        // First body row intersecting the window, and its (estimated) top.
-        var firstBody = 0
-        var firstBodyTop = 0L
-        if (fixedRowHeight != null) {
-            if (fixedRowHeight > 0) {
-                firstBody = (scrollOffset / fixedRowHeight).coerceAtMost(max(0, bodyCount - 1))
-                firstBodyTop = firstBody.toLong() * fixedRowHeight
-            }
-        } else {
-            while (firstBody < bodyCount - 1) {
-                val height = estimatedHeight(firstBody) ?: break
-                if (firstBodyTop + height > scrollOffset) break
-                firstBodyTop += height
-                firstBody++
-            }
-        }
-
-        fun subcomposeBody(bodyIndex: Int) = RowMeasurables(
-            subcompose(BodySlot(tableScope.keyOf(bodyIndex)), bodyContent(bodyIndex)),
-            columnCount,
-        )
-
-        // Body rows expected to cover the window. With no height known yet, start with one row and
-        // let the fill loop below add more once real heights are measured.
-        val bodyMeasurables = mutableListOf<RowMeasurables>()
-        var nextBody = firstBody
-        var plannedBottom = firstBodyTop
-        while (nextBody < bodyCount && plannedBottom < windowEnd) {
-            bodyMeasurables += subcomposeBody(nextBody)
-            plannedBottom += estimatedHeight(nextBody) ?: Int.MAX_VALUE
-            nextBody++
-        }
-
+        // 1. Column headers and sticky rows: always composed, and the only rows widths look at.
         val columnHeaders = RowMeasurables(
             subcompose(LazySlots.ColumnHeaders, columnHeadersContent),
             columnCount,
@@ -304,7 +245,7 @@ fun BasicLazyDataTable(
         val stickyHeaders = stickyRows.subList(0, stickyHeaderCount)
         val stickyFooters = stickyRows.subList(stickyHeaderCount, stickyRows.size)
 
-        // Resolve column widths from the column header row, the sticky rows and PerRow functions.
+        // 2. Column widths, from the column header row, the sticky rows and PerRow functions.
         val nonBodyRows = listOf(columnHeaders) + stickyRows
         fun intrinsicHeight(row: RowMeasurables) =
             (if (row.isColumnHeader) headerHeight else rowHeight).roundToPxOrInf(this)
@@ -312,43 +253,46 @@ fun BasicLazyDataTable(
         val horizontalPadding = contentPadding.calculateStartPadding(layoutDirection).roundToPx() +
             contentPadding.calculateEndPadding(layoutDirection).roundToPx()
 
-        fun resolve(spec: LazyTableColumnWidth.Inflexible, column: Int): Int = when (spec) {
+        perRowCache.beginPass()
+        fun resolve(spec: LazyTableColumnWidth.Inflexible, column: Int, ordinal: IntArray): Int = when (spec) {
             is LazyTableColumnWidth.Fixed -> spec.width.roundToPx()
             is LazyTableColumnWidth.Fraction ->
                 if (constraints.hasBoundedWidth) (constraints.maxWidth * spec.fraction).roundToInt() else 0
 
             is LazyTableColumnWidth.PerRow -> {
-                val bodyWidth = perRowCache.widthOf(spec, column, bodyCount)
+                // Each PerRow in a column (e.g. both sides of a Min) has its own cache entry.
+                val bodyWidth = perRowCache.widthOf(spec, column, ordinal[0]++, bodyCount)
                     ?.let { it.roundToPx() + horizontalPadding } ?: 0
                 nonBodyRows.fold(bodyWidth) { acc, row ->
                     max(acc, row.cell(column).maxIntrinsicWidth(intrinsicHeight(row)))
                 }
             }
 
-            is LazyTableColumnWidth.Min -> min(resolve(spec.a, column), resolve(spec.b, column))
-            is LazyTableColumnWidth.Max -> max(resolve(spec.a, column), resolve(spec.b, column))
+            is LazyTableColumnWidth.Min -> min(resolve(spec.a, column, ordinal), resolve(spec.b, column, ordinal))
+            is LazyTableColumnWidth.Max -> max(resolve(spec.a, column, ordinal), resolve(spec.b, column, ordinal))
         }
 
-        var totalFlex = 0f
+        var totalFlex = 0.0
         val columnWidths = IntArray(columnCount)
         for (column in 0 until columnCount) {
             val spec = columns[column].width
             val base = spec.inflexibleBase
             columnWidths[column] = if (base != null) {
-                resolve(base, column)
+                resolve(base, column, intArrayOf(0))
             } else {
                 nonBodyRows.maxOfOrNull { it.cell(column).minIntrinsicWidth(intrinsicHeight(it)) } ?: 0
             }
             totalFlex += spec.flexValue
         }
-        perRowCache.retainColumns(columnCount)
+        perRowCache.endPass()
         val neededColumnWidth = columnWidths.sum()
         var remainingSpace = max(constraints.minWidth, neededColumnWidth) - neededColumnWidth
 
         // Grow flexible columns to fill the minimum width (the whole width with fillMaxWidth).
+        // Weights are summed in Double so very large finite weights don't overflow to infinity.
         if (totalFlex > 0 && remainingSpace > 0) {
             for (column in 0 until columnCount) {
-                val flex = columns[column].width.flexValue
+                val flex = columns[column].width.flexValue.toDouble()
                 if (flex > 0) {
                     val roundedSpace = (remainingSpace * (flex / totalFlex)).roundToInt()
                     totalFlex -= flex
@@ -383,29 +327,12 @@ fun BasicLazyDataTable(
             )
         }
 
+        // 3. Everything that isn't a body row, so the body's share of the viewport is known.
         val headerRows = buildList {
             add(columnHeaders.measureRow(isHeader = true, isFooter = false))
             stickyHeaders.forEach { add(it.measureRow(isHeader = true, isFooter = false)) }
         }
         val footerRows = stickyFooters.mapTo(mutableListOf()) { it.measureRow(isHeader = false, isFooter = true) }
-
-        val measuredBody = mutableListOf<MeasuredTableRow>()
-        var bodyBottom = firstBodyTop
-        bodyMeasurables.forEachIndexed { i, row ->
-            val measured = row.measureRow(isHeader = false, isFooter = false)
-            recordHeight(firstBody + i, measured.height)
-            measuredBody += measured
-            bodyBottom += measured.height
-        }
-        // Heights turned out smaller than estimated: keep adding rows until the window is full.
-        while (nextBody < bodyCount && bodyBottom < windowEnd) {
-            val measured = subcomposeBody(nextBody).measureRow(isHeader = false, isFooter = false)
-            recordHeight(nextBody, measured.height)
-            measuredBody += measured
-            bodyBottom += measured.height
-            nextBody++
-        }
-
         if (footer != null) {
             val footerPlaceables = subcompose(LazySlots.Footer, footer).map {
                 it.measure(Constraints(minWidth = max(constraints.minWidth, tableWidth)))
@@ -429,13 +356,70 @@ fun BasicLazyDataTable(
                 )
             )
         }
-
         val chromeHeight = headerRows.sumOf { it.height } + footerRows.sumOf { it.height }
-        heightCache.chromeHeight = chromeHeight
-        val totalHeight = saturatingAdd(chromeHeight, estimatedBodyHeight())
+
+        // 4. Body row heights. Without a fixed height, measured heights are kept by row key and
+        // indexed by position for this row declaration (see RowHeightIndex).
+        val heights = if (fixedRowHeight == null) {
+            heightIndex.also {
+                it.ensure(columnWidths, density, fontScale)
+                it.sync(tableScope)
+            }
+        } else {
+            null
+        }
+
+        fun estimatedBodyHeight(): Long =
+            if (fixedRowHeight != null) fixedRowHeight.toLong() * bodyCount else heights!!.prefix(bodyCount)
+
+        // Pull the scroll position back in range if the content shrank since the last pass.
+        if (constraints.hasBoundedHeight) {
+            verticalScroll.coerceOffset(clampToInt(chromeHeight + estimatedBodyHeight() - constraints.maxHeight))
+        }
+        val scrollOffset = verticalScroll.offset
+
+        // Body coordinates to fill: the viewport minus the sticky headers and footers.
+        val windowEnd: Long = if (constraints.hasBoundedHeight) {
+            scrollOffset.toLong() + max(0, constraints.maxHeight - chromeHeight)
+        } else {
+            Long.MAX_VALUE
+        }
+
+        // 5. First body row intersecting the window, and its (estimated) top.
+        var firstBody = 0
+        var firstBodyTop = 0L
+        if (fixedRowHeight != null) {
+            if (fixedRowHeight > 0) {
+                firstBody = (scrollOffset / fixedRowHeight).coerceAtMost(max(0, bodyCount - 1))
+                firstBodyTop = firstBody.toLong() * fixedRowHeight
+            }
+        } else if (bodyCount > 0) {
+            firstBody = heights!!.rowAt(scrollOffset.toLong())
+            firstBodyTop = heights.prefix(firstBody)
+        }
+
+        // 6. Compose and measure body rows one at a time until the window is covered.
+        val measuredBody = mutableListOf<MeasuredTableRow>()
+        val composedRows = HashSet<Int>()
+        var nextBody = firstBody
+        var bodyBottom = firstBodyTop
+        while (nextBody < bodyCount && bodyBottom < windowEnd) {
+            val measured = RowMeasurables(
+                subcompose(BodySlot(tableScope.keyOf(nextBody)), bodyContent(nextBody)),
+                columnCount,
+            ).measureRow(isHeader = false, isFooter = false)
+            heights?.record(nextBody, measured.height)
+            composedRows += nextBody
+            measuredBody += measured
+            bodyBottom += measured.height
+            nextBody++
+        }
+        bodyContents.keys.retainAll(composedRows)
+
+        val totalHeight = clampToInt(chromeHeight + estimatedBodyHeight())
         val tableSize = constraints.constrain(IntSize(tableWidth, max(constraints.minHeight, totalHeight)))
         logger?.invoke(
-            "Lazy data table size: $tableSize, body rows ${firstBody until firstBody + measuredBody.size} of $bodyCount"
+            "Lazy data table size: $tableSize, body rows ${firstBody until nextBody} of $bodyCount"
         )
 
         verticalScroll.totalSize = totalHeight
@@ -471,8 +455,12 @@ fun BasicLazyDataTable(
     }
 }
 
-private fun saturatingAdd(a: Int, b: Int): Int =
-    (a.toLong() + b).coerceIn(Int.MIN_VALUE.toLong(), Int.MAX_VALUE.toLong()).toInt()
+/**
+ * Scroll state holds Int pixels; a larger extent (billions of pixels) is capped rather than
+ * allowed to wrap to a negative size.
+ */
+private fun clampToInt(value: Long): Int =
+    value.coerceIn(Int.MIN_VALUE.toLong(), Int.MAX_VALUE.toLong()).toInt()
 
 /** The measurables of one row's slot: its background followed by one per cell. */
 private class RowMeasurables(
@@ -493,19 +481,28 @@ private class RowMeasurables(
 }
 
 /**
- * Max of each [LazyTableColumnWidth.PerRow] column's per-row widths. Recomputed only when the
- * column's identity ([LazyTableColumnWidth.PerRow.key], else the instance) or the row count
- * changes. Kept in Dp so a density change needs no recomputation.
+ * Max of each [LazyTableColumnWidth.PerRow]'s per-row widths, one entry per PerRow position (column
+ * and order within the column's width spec, so both inputs of a `Min`/`Max` stay cached).
+ * Recomputed only when the PerRow's identity ([LazyTableColumnWidth.PerRow.key], else the
+ * instance) or the row count changes. Kept in Dp so a density change needs no recomputation.
+ * Entries not used in a pass are dropped.
  */
 private class PerRowWidthCache {
     private class Entry(val identity: Any, val bodyCount: Int, val width: Dp)
 
-    private val entries = HashMap<Int, Entry>()
+    private val entries = HashMap<Long, Entry>()
+    private val used = HashSet<Long>()
 
-    fun widthOf(spec: LazyTableColumnWidth.PerRow, column: Int, bodyCount: Int): Dp? {
+    fun beginPass() {
+        used.clear()
+    }
+
+    fun widthOf(spec: LazyTableColumnWidth.PerRow, column: Int, ordinal: Int, bodyCount: Int): Dp? {
         if (bodyCount == 0) return null
+        val slot = (column.toLong() shl 32) or ordinal.toLong()
+        used += slot
         val identity: Any = spec.key ?: spec
-        entries[column]?.takeIf { it.identity == identity && it.bodyCount == bodyCount }?.let { return it.width }
+        entries[slot]?.takeIf { it.identity == identity && it.bodyCount == bodyCount }?.let { return it.width }
         var width = 0.dp
         for (row in 0 until bodyCount) {
             val rowWidth = spec.width(row)
@@ -513,51 +510,118 @@ private class PerRowWidthCache {
                 width = rowWidth
             }
         }
-        entries[column] = Entry(identity, bodyCount, width)
+        entries[slot] = Entry(identity, bodyCount, width)
         return width
     }
 
-    fun retainColumns(columnCount: Int) {
-        entries.keys.removeAll { it >= columnCount }
+    fun endPass() {
+        entries.keys.retainAll(used)
     }
 }
 
 /**
- * Heights of body rows measured so far, by row key, used to estimate the scroll extent and to
- * find the first visible row when there's no fixed row height. Reset when the row count or the
- * width constraints change, since either can change every row's height.
+ * Measured body row heights, used without a fixed row height to estimate the scroll extent and to
+ * find the first visible row.
+ *
+ * Heights are remembered by row key (the index for rows without one), so they follow rows that
+ * move. For the current row declaration they're also indexed by position in two Fenwick trees
+ * (sum of known heights, count of known rows), so the estimated top of any row, i.e. known heights
+ * above it plus the average for the unknown ones, takes O(log n) and the first row at a scroll
+ * offset O(log^2 n) instead of a scan from row 0.
+ *
+ * Everything is dropped when the resolved column widths, density or font scale change, since
+ * those can change every row's height. When the row declaration changes, heights of keys that no
+ * longer exist are dropped.
  */
-private class RowHeightCache {
-    private val heights = HashMap<Any, Int>()
+private class RowHeightIndex {
+    private val byKey = HashMap<Any, Int>()
+    private var settings: List<Any>? = null
+
+    private var scope: LazyDataTableScopeImpl? = null
+    private var count = 0
+    private var heightAt = IntArray(0)
+    private var sumTree = LongArray(1)
+    private var countTree = IntArray(1)
     private var knownSum = 0L
-    private var key: List<Any>? = null
+    private var knownCount = 0
 
-    /** Height of everything that isn't a body row (headers, footers) in the last pass. */
-    var chromeHeight = 0
-
-    fun ensure(bodyCount: Int, minWidth: Int, maxWidth: Int, density: Float, fontScale: Float) {
-        val newKey = listOf(bodyCount, minWidth, maxWidth, density, fontScale)
-        if (newKey != key) {
-            key = newKey
-            heights.clear()
-            knownSum = 0
+    fun ensure(columnWidths: IntArray, density: Float, fontScale: Float) {
+        val newSettings = listOf(columnWidths.toList(), density, fontScale)
+        if (newSettings != settings) {
+            settings = newSettings
+            byKey.clear()
+            scope = null
         }
     }
 
-    fun heightOf(rowKey: Any): Int? = heights[rowKey]
-
-    val averageHeight: Int?
-        get() = if (heights.isEmpty()) null else (knownSum / heights.size).toInt()
-
-    fun record(rowKey: Any, height: Int) {
-        val old = heights.put(rowKey, height)
-        if (old != null) knownSum -= old
-        knownSum += height
+    /** Re-indexes the remembered heights for [newScope]'s rows if the declaration changed. */
+    fun sync(newScope: LazyDataTableScopeImpl) {
+        if (newScope === scope) return
+        scope = newScope
+        count = newScope.bodyCount
+        heightAt = IntArray(count) { -1 }
+        sumTree = LongArray(count + 1)
+        countTree = IntArray(count + 1)
+        knownSum = 0
+        knownCount = 0
+        if (byKey.isEmpty()) return
+        val retained = HashMap<Any, Int>()
+        for (index in 0 until count) {
+            val key = newScope.keyOf(index)
+            val height = byKey[key] ?: continue
+            retained[key] = height
+            set(index, height)
+        }
+        byKey.clear()
+        byKey.putAll(retained)
     }
 
-    fun estimatedTotal(bodyCount: Int): Int {
-        val average = averageHeight ?: return knownSum.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
-        return (knownSum + (bodyCount - heights.size).toLong() * average)
-            .coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+    fun record(index: Int, height: Int) {
+        byKey[scope!!.keyOf(index)] = height
+        set(index, height)
+    }
+
+    private fun set(index: Int, height: Int) {
+        val old = heightAt[index]
+        if (old == height) return
+        val sumDelta = height.toLong() - max(old, 0)
+        val countDelta = if (old < 0) 1 else 0
+        heightAt[index] = height
+        knownSum += sumDelta
+        knownCount += countDelta
+        var i = index + 1
+        while (i <= count) {
+            sumTree[i] += sumDelta
+            countTree[i] += countDelta
+            i += i and -i
+        }
+    }
+
+    private val averageHeight: Long
+        get() = if (knownCount == 0) 0 else knownSum / knownCount
+
+    /** Estimated top of row [index] (= total height of rows `0 until index`). */
+    fun prefix(index: Int): Long {
+        var sum = 0L
+        var known = 0
+        var i = index
+        while (i > 0) {
+            sum += sumTree[i]
+            known += countTree[i]
+            i -= i and -i
+        }
+        return sum + (index - known) * averageHeight
+    }
+
+    /** Last row whose estimated top is at or above [offset]; row 0 when nothing is known yet. */
+    fun rowAt(offset: Long): Int {
+        if (knownCount == 0) return 0
+        var low = 0
+        var high = count - 1
+        while (low < high) {
+            val mid = (low + high + 1) ushr 1
+            if (prefix(mid) <= offset) low = mid else high = mid - 1
+        }
+        return low
     }
 }

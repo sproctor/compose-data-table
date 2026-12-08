@@ -375,28 +375,45 @@ class LazyRowsTest {
 
     @Test
     fun firstFrameTime() {
-        report("DataTable, Mixed widths") { EagerMaterial3Table(DataTableState(), LiveRows(), WidthMode.Mixed) }
-        report("DataTable, Fixed widths") { EagerMaterial3Table(DataTableState(), LiveRows(), WidthMode.Fixed) }
-        report("LazyDataTable, Fixed+Flex widths") { LazyMaterial3Table(DataTableState(), LiveRows(), LazyWidthMode.FixedFlex) }
-        report("LazyDataTable, Fixed+PerRow widths") { LazyMaterial3Table(DataTableState(), LiveRows(), LazyWidthMode.PerRow) }
+        val cases = listOf<Pair<String, @Composable () -> Unit>>(
+            "DataTable, Mixed widths" to { EagerMaterial3Table(DataTableState(), LiveRows(), WidthMode.Mixed) },
+            "DataTable, Fixed widths" to { EagerMaterial3Table(DataTableState(), LiveRows(), WidthMode.Fixed) },
+            "LazyDataTable, Fixed+Flex widths" to { LazyMaterial3Table(DataTableState(), LiveRows(), LazyWidthMode.FixedFlex) },
+            "LazyDataTable, Fixed+PerRow widths" to { LazyMaterial3Table(DataTableState(), LiveRows(), LazyWidthMode.PerRow) },
+        )
+        // Warm up every case before sampling any, so the JIT and font caches favor none of them.
+        repeat(5) { cases.forEach { (_, content) -> coldFrameMillis(content) } }
+        // Rotate the order each round so no case always runs first or right after the same case.
+        val samples = cases.associate { it.first to mutableListOf<Double>() }
+        repeat(10) { round ->
+            val order = cases.indices.map { (it + round) % cases.size }
+            order.forEach { i ->
+                val (label, content) = cases[i]
+                samples.getValue(label) += coldFrameMillis(content)
+            }
+            println("Round $round order: ${order.joinToString { cases[it].first }}")
+        }
+        samples.forEach { (label, raw) ->
+            val sorted = raw.sorted()
+            println(
+                "First frame, $rowCount x $columnCount Material3, $label: " +
+                    "median %.1f ms, min %.1f ms, raw %s".format(
+                        sorted[sorted.size / 2],
+                        sorted.first(),
+                        raw.joinToString { "%.1f".format(it) },
+                    )
+            )
+        }
     }
 
-    private fun report(label: String, content: @Composable () -> Unit) {
-        fun coldFrameMillis(): Double {
-            val scene = benchmarkScene(content)
-            try {
-                val start = System.nanoTime()
-                scene.renderFrame()
-                return (System.nanoTime() - start) / 1e6
-            } finally {
-                scene.close()
-            }
+    private fun coldFrameMillis(content: @Composable () -> Unit): Double {
+        val scene = benchmarkScene(content)
+        try {
+            val start = System.nanoTime()
+            scene.renderFrame()
+            return (System.nanoTime() - start) / 1e6
+        } finally {
+            scene.close()
         }
-        repeat(5) { coldFrameMillis() } // warm up the JIT and font caches
-        val samples = List(10) { coldFrameMillis() }.sorted()
-        println(
-            "First frame, $rowCount x $columnCount Material3, $label: " +
-                "median %.1f ms, min %.1f ms".format(samples[samples.size / 2], samples.first())
-        )
     }
 }

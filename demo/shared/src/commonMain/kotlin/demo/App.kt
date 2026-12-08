@@ -190,7 +190,7 @@ private fun LazyTableDemo(
     var sortAscending by remember { mutableStateOf(true) }
     val data = remember(sortAscending) {
         val rows = (0 until 10_000).map { DemoData(it + 1f, "item ${"#".repeat(it % 17)} $it") }
-        if (sortAscending) rows else rows.reversed()
+        if (sortAscending) rows.sortedBy { it.text } else rows.sortedByDescending { it.text }
     }
     // PerRow gets only the row index; the caller measures the text, and keys on whatever the
     // result depends on.

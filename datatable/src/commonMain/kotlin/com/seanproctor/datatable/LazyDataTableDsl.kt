@@ -114,6 +114,7 @@ internal class LazyDataTableScopeImpl(content: LazyDataTableScope.() -> Unit) : 
 
     override fun rows(count: Int, key: ((index: Int) -> Any)?, content: LazyTableRowScope.(index: Int) -> Unit) {
         require(count >= 0) { "count must not be negative: $count" }
+        require(count <= Int.MAX_VALUE - bodyCount) { "Too many rows: $bodyCount + $count exceeds Int.MAX_VALUE" }
         if (count == 0) return
         intervals += RowInterval(bodyCount, count, key, content)
         bodyCount += count
