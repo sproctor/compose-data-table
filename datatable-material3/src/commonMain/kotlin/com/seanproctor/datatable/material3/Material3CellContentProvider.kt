@@ -5,9 +5,14 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.unit.dp
 import com.seanproctor.datatable.CellContentProvider
+import com.seanproctor.datatable.SelectAllRowsLabel
+import com.seanproctor.datatable.SelectRowLabel
 import com.seanproctor.datatable_material3.generated.resources.Res
 import com.seanproctor.datatable_material3.generated.resources.arrow_downward
 import com.seanproctor.datatable_material3.generated.resources.arrow_upward
@@ -63,12 +68,14 @@ object Material3CellContentProvider : CellContentProvider {
     @Composable
     override fun SelectionCellContent(
         selected: Boolean,
+        enabled: Boolean,
         onSelectedChange: ((Boolean) -> Unit)?,
     ) {
         Checkbox(
             checked = selected,
             onCheckedChange = onSelectedChange,
-            enabled = onSelectedChange != null,
+            modifier = Modifier.semantics { contentDescription = SelectRowLabel },
+            enabled = enabled,
         )
     }
 
@@ -80,6 +87,7 @@ object Material3CellContentProvider : CellContentProvider {
         TriStateCheckbox(
             state = state,
             onClick = onClick,
+            modifier = Modifier.semantics { contentDescription = SelectAllRowsLabel },
             enabled = onClick != null,
         )
     }

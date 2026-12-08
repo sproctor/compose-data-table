@@ -95,7 +95,7 @@ PaginatedDataTable(
 ```
 
 
-Selectable rows
+## Selectable rows
 
 Set `selectable = true` to add a leading checkbox column. Selection state is owned by the caller: each
 row reports whether it is `selected` and handles `onSelectedChange`. The header checkbox shows whether

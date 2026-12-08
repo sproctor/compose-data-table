@@ -20,18 +20,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFontFamilyResolver
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.ParagraphIntrinsics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.resolveDefaults
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
-import kotlin.math.ceil
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.seanproctor.datatable.DataColumn
 import com.seanproctor.datatable.DataTableScope
@@ -48,6 +47,7 @@ import com.seanproctor.datatable.paging.rememberPaginatedDataTableState
 import io.github.oikvpqya.compose.fastscroller.HorizontalScrollbar
 import io.github.oikvpqya.compose.fastscroller.VerticalScrollbar
 import io.github.oikvpqya.compose.fastscroller.material3.defaultMaterialScrollbarStyle
+import kotlin.math.ceil
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -139,6 +139,7 @@ fun App(onRowClick: (Int) -> Unit) {
                                 data = sortedData,
                                 selection = selection,
                                 toggleSelection = toggleSelection,
+                                onRowClick = onRowClick,
                             )
                         }
                         VerticalScrollbar(
@@ -292,13 +293,17 @@ private fun DataTableScope.generateTable(
     data: List<DemoData>,
     selection: Set<DemoData>,
     toggleSelection: (DemoData, Boolean) -> Unit,
+    onRowClick: (Int) -> Unit,
 ) {
     data.forEachIndexed { index, rowData ->
         row {
             backgroundColor = if (index % 2 == 0) colorEven else colorOdd
             // No onClick, so clicking the row toggles its selection.
             selected = rowData in selection
-            onSelectedChange = { toggleSelection(rowData, it) }
+            onSelectedChange = {
+                toggleSelection(rowData, it)
+                onRowClick(index)
+            }
             cell {
                 Text(rowData.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }

@@ -182,3 +182,42 @@ fun BasicPaginatedDataTable(
         content(fromIndex, min(fromIndex + state.currentPageSize, state.count))
     }
 }
+
+/** Keeps the signature from before row selection was added, for binary compatibility. */
+@Deprecated("Kept for binary compatibility.", level = DeprecationLevel.HIDDEN)
+@Composable
+fun BasicPaginatedDataTable(
+    columns: List<DataColumn>,
+    state: PaginatedDataTableState,
+    modifier: Modifier = Modifier,
+    separator: @Composable () -> Unit = { },
+    headerHeight: Dp = Dp.Unspecified,
+    rowHeight: Dp = Dp.Unspecified,
+    contentPadding: PaddingValues = PaddingValues(horizontal = 16.dp),
+    headerBackgroundColor: Color = Color.Unspecified,
+    footerBackgroundColor: Color = Color.Unspecified,
+    footer: @Composable () -> Unit = { },
+    cellContentProvider: CellContentProvider = DefaultCellContentProvider,
+    sortColumnIndex: Int? = null,
+    sortAscending: Boolean = true,
+    logger: ((String) -> Unit)? = null,
+    content: DataTableScope.(fromIndex: Int, toIndex: Int) -> Unit,
+) {
+    BasicPaginatedDataTable(
+        columns = columns,
+        state = state,
+        modifier = modifier,
+        separator = separator,
+        headerHeight = headerHeight,
+        rowHeight = rowHeight,
+        contentPadding = contentPadding,
+        headerBackgroundColor = headerBackgroundColor,
+        footerBackgroundColor = footerBackgroundColor,
+        footer = footer,
+        cellContentProvider = cellContentProvider,
+        sortColumnIndex = sortColumnIndex,
+        sortAscending = sortAscending,
+        logger = logger,
+        content = content,
+    )
+}

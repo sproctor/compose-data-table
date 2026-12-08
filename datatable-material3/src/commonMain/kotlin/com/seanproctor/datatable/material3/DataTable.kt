@@ -127,3 +127,40 @@ fun DataTable(
         content = content
     )
 }
+
+/** Keeps the signature from before row selection was added, for binary compatibility. */
+@Deprecated("Kept for binary compatibility.", level = DeprecationLevel.HIDDEN)
+@Composable
+fun DataTable(
+    columns: List<DataColumn>,
+    modifier: Modifier = Modifier,
+    state: DataTableState = rememberDataTableState(),
+    separator: @Composable () -> Unit = { HorizontalDivider() },
+    headerHeight: Dp = 56.dp,
+    rowHeight: Dp = 52.dp,
+    contentPadding: PaddingValues = PaddingValues(horizontal = 16.dp),
+    headerBackgroundColor: Color = Color.Unspecified,
+    footerBackgroundColor: Color = Color.Unspecified,
+    footer: @Composable () -> Unit = { },
+    sortColumnIndex: Int? = null,
+    sortAscending: Boolean = true,
+    logger: ((String) -> Unit)? = null,
+    content: DataTableScope.() -> Unit,
+) {
+    DataTable(
+        columns = columns,
+        modifier = modifier,
+        state = state,
+        separator = separator,
+        headerHeight = headerHeight,
+        rowHeight = rowHeight,
+        contentPadding = contentPadding,
+        headerBackgroundColor = headerBackgroundColor,
+        footerBackgroundColor = footerBackgroundColor,
+        footer = footer,
+        sortColumnIndex = sortColumnIndex,
+        sortAscending = sortAscending,
+        logger = logger,
+        content = content,
+    )
+}

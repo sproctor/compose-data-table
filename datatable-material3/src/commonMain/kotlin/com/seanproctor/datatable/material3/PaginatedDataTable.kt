@@ -30,8 +30,8 @@ import com.seanproctor.datatable_material3.generated.resources.chevron_left
 import com.seanproctor.datatable_material3.generated.resources.chevron_right
 import com.seanproctor.datatable_material3.generated.resources.first_page
 import com.seanproctor.datatable_material3.generated.resources.last_page
-import kotlin.math.min
 import org.jetbrains.compose.resources.painterResource
+import kotlin.math.min
 
 /**
  * A composable function that renders a Material 3 styled paginated data table with support for
@@ -189,5 +189,40 @@ fun PaginatedDataTable(
         selectedRowColor = selectedRowColor,
         logger = logger,
         content = content
+    )
+}
+
+/** Keeps the signature from before row selection was added, for binary compatibility. */
+@Deprecated("Kept for binary compatibility.", level = DeprecationLevel.HIDDEN)
+@Composable
+fun PaginatedDataTable(
+    columns: List<DataColumn>,
+    state: PaginatedDataTableState,
+    modifier: Modifier = Modifier,
+    separator: @Composable () -> Unit = { HorizontalDivider() },
+    headerHeight: Dp = 56.dp,
+    rowHeight: Dp = 52.dp,
+    contentPadding: PaddingValues = PaddingValues(horizontal = 16.dp),
+    headerBackgroundColor: Color = MaterialTheme.colorScheme.surface,
+    footerBackgroundColor: Color = MaterialTheme.colorScheme.surface,
+    sortColumnIndex: Int? = null,
+    sortAscending: Boolean = true,
+    logger: ((String) -> Unit)? = null,
+    content: DataTableScope.(fromIndex: Int, toIndex: Int) -> Unit,
+) {
+    PaginatedDataTable(
+        columns = columns,
+        state = state,
+        modifier = modifier,
+        separator = separator,
+        headerHeight = headerHeight,
+        rowHeight = rowHeight,
+        contentPadding = contentPadding,
+        headerBackgroundColor = headerBackgroundColor,
+        footerBackgroundColor = footerBackgroundColor,
+        sortColumnIndex = sortColumnIndex,
+        sortAscending = sortAscending,
+        logger = logger,
+        content = content,
     )
 }

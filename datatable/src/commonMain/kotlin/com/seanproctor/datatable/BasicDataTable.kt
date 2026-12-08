@@ -37,6 +37,8 @@ import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.unit.*
 import kotlin.math.max
@@ -185,7 +187,9 @@ fun BasicDataTable(
                             if (!isHeader && !isFooter) {
                                 cellContentProvider.SelectionCellContent(
                                     selected = selected,
-                                    onSelectedChange = onSelectedChange,
+                                    enabled = isSelectable,
+                                    // The row handles clicks and focus when it is the toggle.
+                                    onSelectedChange = if (rowIsToggle) null else onSelectedChange,
                                 )
                             }
                         }
@@ -353,11 +357,13 @@ fun BasicDataTable(
                                 .then(
                                     when {
                                         rowData.onClick != null -> Modifier.clickable { rowData.onClick?.invoke() }
-                                        selectable && isBodyRow && onSelectedChange != null -> Modifier.toggleable(
-                                            value = rowData.selected,
-                                            role = Role.Checkbox,
-                                            onValueChange = onSelectedChange,
-                                        )
+                                        selectable && isBodyRow && onSelectedChange != null -> Modifier
+                                            .semantics { contentDescription = SelectRowLabel }
+                                            .toggleable(
+                                                value = rowData.selected,
+                                                role = Role.Checkbox,
+                                                onValueChange = onSelectedChange,
+                                            )
                                         else -> Modifier
                                     }
                                 )
@@ -483,4 +489,43 @@ fun Dp.roundToPxOrInf(density: Density): Int {
     } else {
         Int.MAX_VALUE
     }
+}
+
+/** Keeps the signature from before row selection was added, for binary compatibility. */
+@Deprecated("Kept for binary compatibility.", level = DeprecationLevel.HIDDEN)
+@Composable
+fun BasicDataTable(
+    columns: List<DataColumn>,
+    modifier: Modifier = Modifier,
+    state: DataTableState = rememberDataTableState(),
+    separator: @Composable () -> Unit = { },
+    headerHeight: Dp = Dp.Unspecified,
+    rowHeight: Dp = Dp.Unspecified,
+    contentPadding: PaddingValues = PaddingValues(horizontal = 16.dp),
+    headerBackgroundColor: Color = Color.Unspecified,
+    footerBackgroundColor: Color = Color.Unspecified,
+    footer: (@Composable () -> Unit)? = null,
+    cellContentProvider: CellContentProvider = DefaultCellContentProvider,
+    sortColumnIndex: Int? = null,
+    sortAscending: Boolean = true,
+    logger: ((String) -> Unit)? = null,
+    content: DataTableScope.() -> Unit,
+) {
+    BasicDataTable(
+        columns = columns,
+        modifier = modifier,
+        state = state,
+        separator = separator,
+        headerHeight = headerHeight,
+        rowHeight = rowHeight,
+        contentPadding = contentPadding,
+        headerBackgroundColor = headerBackgroundColor,
+        footerBackgroundColor = footerBackgroundColor,
+        footer = footer,
+        cellContentProvider = cellContentProvider,
+        sortColumnIndex = sortColumnIndex,
+        sortAscending = sortAscending,
+        logger = logger,
+        content = content,
+    )
 }

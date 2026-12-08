@@ -15,6 +15,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.unit.dp
 
@@ -35,17 +37,23 @@ interface CellContentProvider {
      * Renders the selection checkbox at the start of a body row in a selectable table.
      *
      * @param selected Whether the row is selected.
-     * @param onSelectedChange Called with the new selection value when toggled, or null if the
-     * row can't be toggled.
+     * @param enabled Whether the row can be selected. Draw a disabled checkbox when false.
+     * @param onSelectedChange Called with the new selection value when the checkbox is toggled.
+     * Null when [enabled] is false, and also when the whole row is the toggle (it has no
+     * `onClick`): the checkbox should then look enabled but not handle input or take focus, so
+     * clicks reach the row and keyboard users get one tab stop per row.
      */
     @Composable
     fun SelectionCellContent(
         selected: Boolean,
+        enabled: Boolean,
         onSelectedChange: ((Boolean) -> Unit)?,
     ) {
         BasicSelectionCheckbox(
             state = ToggleableState(selected),
+            enabled = enabled,
             onClick = onSelectedChange?.let { { it(!selected) } },
+            contentDescription = SelectRowLabel,
         )
     }
 
@@ -60,9 +68,20 @@ interface CellContentProvider {
         state: ToggleableState,
         onClick: (() -> Unit)?,
     ) {
-        BasicSelectionCheckbox(state = state, onClick = onClick)
+        BasicSelectionCheckbox(
+            state = state,
+            enabled = onClick != null,
+            onClick = onClick,
+            contentDescription = SelectAllRowsLabel,
+        )
     }
 }
+
+/** Accessibility label for a row's selection checkbox. */
+const val SelectRowLabel = "Select row"
+
+/** Accessibility label for the header's "select all" checkbox. */
+const val SelectAllRowsLabel = "Select all rows"
 
 object DefaultCellContentProvider : CellContentProvider {
 
@@ -90,11 +109,14 @@ object DefaultCellContentProvider : CellContentProvider {
 @Composable
 private fun BasicSelectionCheckbox(
     state: ToggleableState,
+    enabled: Boolean,
     onClick: (() -> Unit)?,
+    contentDescription: String,
 ) {
-    val color = if (onClick != null) Color.DarkGray else Color.LightGray
+    val color = if (enabled) Color.DarkGray else Color.LightGray
     Box(
         Modifier
+            .semantics { this.contentDescription = contentDescription }
             .then(
                 if (onClick != null) {
                     Modifier.triStateToggleable(state = state, role = Role.Checkbox, onClick = onClick)
