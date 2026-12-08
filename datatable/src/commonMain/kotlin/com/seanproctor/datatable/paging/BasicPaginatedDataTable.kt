@@ -117,7 +117,9 @@ fun BasicPaginatedDataTable(
         with(density) {
             val rowSpacePx = heightPx.toFloat() - headerHeight.toPx() - footerHeightPx.toFloat()
             val rowHeightPx = rowHeight.toPx()
-            val rowCount = (rowSpacePx / rowHeightPx).toInt()
+            // Always show at least one row: a table shorter than header + footer + one row would otherwise get a
+            // page size of 0, which breaks paging (and divides by zero below).
+            val rowCount = (rowSpacePx / rowHeightPx).toInt().coerceAtLeast(1)
             if (rowCount != state.currentPageSize) {
                 val firstVisible = state.currentPageSize * state.currentPageIndex
                 state.currentPageSize = rowCount
