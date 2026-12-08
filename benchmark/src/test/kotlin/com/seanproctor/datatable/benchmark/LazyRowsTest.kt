@@ -7,6 +7,10 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
@@ -213,6 +217,59 @@ class LazyRowsTest {
         } finally {
             lazyScene.close()
             eagerScene.close()
+        }
+    }
+
+    /** With a key, PerRow widths are recomputed when the key changes, not when a new PerRow is created. */
+    @Test
+    fun perRowKeyControlsRecomputation() {
+        var calls = 0
+        var tick by mutableIntStateOf(0)
+        var texts by mutableStateOf(List(100) { "row $it" })
+        var nextColumnX = 0
+        val scene = benchmarkScene {
+            tick // read so that changing it recomposes the table with a new PerRow instance
+            val data = texts
+            BasicLazyDataTable(
+                columns = listOf(
+                    LazyDataColumn(
+                        width = LazyTableColumnWidth.PerRow(key = data) {
+                            calls++
+                            textWidth(data[it])
+                        }
+                    ) { BasicText("H") },
+                    LazyDataColumn(width = LazyTableColumnWidth.Flex(1f)) {
+                        Box(Modifier.onGloballyPositioned { nextColumnX = it.positionInRoot().x.toInt() }) {
+                            BasicText("rest")
+                        }
+                    },
+                ),
+                modifier = Modifier.fillMaxSize(),
+                rowHeight = ROW_HEIGHT,
+            ) {
+                rows(data.size) { index ->
+                    cell { BasicText(data[index]) }
+                    cell { }
+                }
+            }
+        }
+        try {
+            scene.renderFrame()
+            assertEquals(100, calls)
+            val narrowX = nextColumnX
+
+            // New PerRow instance, same key: cached.
+            tick++
+            scene.renderFrame(FRAME_NANOS)
+            assertEquals(100, calls)
+
+            // Same row count, different data (new key): recomputed and the column widens.
+            texts = texts.mapIndexed { i, t -> if (i == 50) "a considerably longer text for row fifty" else t }
+            scene.renderFrame(FRAME_NANOS * 2)
+            assertEquals(200, calls)
+            assertTrue(nextColumnX > narrowX + 100, "column did not widen: $narrowX -> $nextColumnX")
+        } finally {
+            scene.close()
         }
     }
 

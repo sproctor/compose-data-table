@@ -40,15 +40,26 @@ sealed class LazyTableColumnWidth(internal val flexValue: Float) {
      * - the measured width of the column's header cell and of its cells in sticky header/footer rows.
      *
      * [width] is called once for every body row (not just the visible ones) the first time the
-     * table is measured, and again whenever this [PerRow] instance, the number of rows, the
-     * density or the font scale changes. Keep it cheap: typically a [PerRowWidthScope.textWidth]
-     * call on the string the cell will show. To recompute after the data changes, create a new
-     * [PerRow] (for example inside `remember(data)`, or on each recomposition).
+     * table is measured, and again whenever the column's identity, the number of rows, the
+     * density, the font scale or the default cell text style changes. Keep it cheap: typically a
+     * [PerRowWidthScope.textWidth] call on the string the cell will show.
      *
+     * The column's identity is [key] when one is given, otherwise this [PerRow] instance:
+     * - With a [key], pass the data the widths depend on (e.g. `PerRow(key = packages) { ... }`).
+     *   Widths are recomputed exactly when the key changes (by `equals`), even if a new [PerRow]
+     *   is created on every recomposition.
+     * - Without a [key], widths are recomputed whenever a new [PerRow] instance is passed, and
+     *   never otherwise. Build the columns inside `remember(data)` so a data change creates a new
+     *   instance, or widths will go stale when the data changes but the row count doesn't.
+     *
+     * @param key Optional value identifying the data the widths are computed from.
      * @param width Returns the content width of the body row at `rowIndex` (counting body rows
-     * only, in the order they were declared).
+     * only, in the order they were declared). It must be finite; [Dp.Unspecified] counts as 0.
      */
-    class PerRow(val width: PerRowWidthScope.(rowIndex: Int) -> Dp) : Inflexible()
+    class PerRow(
+        val key: Any? = null,
+        val width: PerRowWidthScope.(rowIndex: Int) -> Dp,
+    ) : Inflexible()
 
     /** Sizes the column to the smaller of [a] and [b], e.g. `Min(PerRow { ... }, Fixed(240.dp))`. */
     data class Min(val a: Inflexible, val b: Inflexible) : Inflexible()

@@ -35,6 +35,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.constrain
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.isFinite
 import androidx.compose.ui.unit.isSpecified
 import kotlin.math.ceil
 import kotlin.math.max
@@ -506,8 +507,8 @@ private class PerRowWidthScopeImpl(
 
 /**
  * Max of each [LazyTableColumnWidth.PerRow] column's per-row widths, in px. Recomputed when the
- * [LazyTableColumnWidth.PerRow] instance, the row count, the density, the font scale or the default
- * cell text style changes.
+ * column's identity ([LazyTableColumnWidth.PerRow.key], else the instance), the row count, the
+ * density, the font scale or the default cell text style changes.
  */
 private class PerRowWidthCache {
     private class Entry(val key: List<Any>, val width: Int)
@@ -521,11 +522,15 @@ private class PerRowWidthCache {
         scope: PerRowWidthScopeImpl,
     ): Int? {
         if (bodyCount == 0) return null
-        val key = listOf(spec, bodyCount, scope.density, scope.fontScale, scope.cellTextStyle)
+        val identity: Any = spec.key ?: spec
+        val key = listOf(identity, bodyCount, scope.density, scope.fontScale, scope.cellTextStyle)
         entries[column]?.takeIf { it.key == key }?.let { return it.width }
         var width = 0
         for (row in 0 until bodyCount) {
-            width = max(width, with(scope) { spec.width(scope, row).roundToPx() })
+            val rowWidth = spec.width(scope, row)
+            if (rowWidth.isSpecified && rowWidth.isFinite) {
+                width = max(width, with(scope) { rowWidth.roundToPx() })
+            }
         }
         entries[column] = Entry(key, width)
         return width

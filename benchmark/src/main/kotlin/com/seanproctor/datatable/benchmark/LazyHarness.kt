@@ -36,7 +36,7 @@ fun lazyBenchmarkColumns(
         width = when {
             column % 2 == 0 -> LazyTableColumnWidth.Fixed(120.dp)
             mode == LazyWidthMode.FixedFlex -> LazyTableColumnWidth.Flex(1f)
-            else -> LazyTableColumnWidth.PerRow { row -> textWidth(records[row].cellText(column)) }
+            else -> LazyTableColumnWidth.PerRow(key = records) { row -> textWidth(records[row].cellText(column)) }
         },
         onSort = onSort,
     ) {

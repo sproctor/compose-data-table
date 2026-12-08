@@ -185,7 +185,7 @@ private fun LazyTableDemo(
     val columns = remember(data) {
         listOf(
             LazyDataColumn(
-                width = LazyTableColumnWidth.PerRow { index -> textWidth(data[index].text) },
+                width = LazyTableColumnWidth.PerRow(key = data) { index -> textWidth(data[index].text) },
                 onSort = { _, ascending -> sortAscending = ascending },
             ) {
                 Text("Text (fits widest row)")
