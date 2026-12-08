@@ -51,3 +51,15 @@ benchmark {
         }
     }
 }
+
+// Plain JUnit tests (not JMH): ./gradlew :benchmark:test
+dependencies {
+    testImplementation(kotlin("test"))
+}
+
+tasks.test {
+    testLogging {
+        showStandardStreams = true
+        events("passed", "failed")
+    }
+}
